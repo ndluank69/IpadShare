@@ -1,0 +1,526 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using SharpGen.Runtime;
+using Vortice.Direct3D;
+using Vortice.Direct3D11;
+using Vortice.DXGI;
+using Vortice.MediaFoundation;
+
+namespace IpadMonitor;
+
+/// <summary>Chụp một màn hình, nén H.264 bằng GPU rồi giao từng khung cho <c>send</c>.</summary>
+public sealed class Video : IDisposable
+{
+    public const int Fps = 60;
+    const int KeepAliveMs = 250;  // hình đứng yên vẫn gửi lại, để nét dần và iPad biết còn nối
+    const int GiveUpMs = 8000;
+
+    readonly string display;
+    readonly int width, height;
+    readonly Action<double, byte[]> send;
+    readonly Action<string> fail;
+    readonly Thread thread;
+    volatile bool stopping, keyframe, pointerDrawn;
+    int captured, sent;
+
+    /// <param name="send">Nhận (giờ chụp tính bằng ms, khung Annex B); gọi từ luồng của bộ nén.</param>
+    /// <param name="fail">Báo lỗi không tự khắc phục được.</param>
+    public Video(string display, int width, int height, Action<double, byte[]> send, Action<string> fail)
+    {
+        (this.display, this.width, this.height, this.send, this.fail) = (display, width, height, send, fail);
+        thread = new Thread(Run) { IsBackground = true, Name = "video", Priority = ThreadPriority.AboveNormal };
+        thread.Start();
+    }
+
+    public void ForceKeyframe() => keyframe = true;
+
+    /// <summary>
+    /// Windows đang vẽ con trỏ thẳng vào hình (khi kéo cửa sổ chẳng hạn), nên đừng gửi con trỏ
+    /// riêng nữa, nếu không iPad hiện hai con trỏ.
+    /// </summary>
+    public bool PointerDrawn => pointerDrawn;
+
+    /// <summary>Số khung chụp được và đã gửi từ lần hỏi trước.</summary>
+    public (int Captured, int Sent) TakeCounts() =>
+        (Interlocked.Exchange(ref captured, 0), Interlocked.Exchange(ref sent, 0));
+
+    public void Dispose()
+    {
+        stopping = true;
+        thread.Join();
+    }
+
+    public static double NowMs() => (DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds;
+
+    void Run()
+    {
+        long failingSince = 0;
+        while (!stopping)
+        {
+            try
+            {
+                Stream(() => failingSince = 0);
+            }
+            catch (Exception e) when (e is SharpGenException or InvalidOperationException)
+            {
+                // Khóa máy hoặc hộp thoại UAC: Windows cấm chụp. Cứ chờ, iPad giữ nguyên kết nối.
+                bool denied = (e as SharpGenException)?.ResultCode == Result.AccessDenied;
+                if (failingSince == 0) Log.Write($"Tạm mất hình, dựng lại: {e.Message}");
+                if (failingSince == 0 || denied) failingSince = Environment.TickCount64;
+                if (Environment.TickCount64 - failingSince > GiveUpMs)
+                {
+                    fail($"lỗi video: {e.Message}");
+                    return;
+                }
+                if (!stopping) Thread.Sleep(200);
+            }
+        }
+    }
+
+    /// <summary>Chạy tới khi bị dừng hoặc Windows thu hồi quyền chụp (đổi chế độ, khóa máy...).</summary>
+    void Stream(Action healthy)
+    {
+        using var output = FindOutput(display, out var adapter);
+        using var _ = adapter;
+        D3D11.D3D11CreateDevice(adapter, DriverType.Unknown,
+            DeviceCreationFlags.BgraSupport | DeviceCreationFlags.VideoSupport,
+            [FeatureLevel.Level_11_0], out ID3D11Device? created).CheckError();
+        using var device = created!;
+        using var context = device.ImmediateContext;
+        using (var threads = device.QueryInterface<ID3D11Multithread>())
+            threads.SetMultithreadProtected(true);  // Media Foundation dùng chung thiết bị từ luồng khác
+        using var duplication = output.DuplicateOutput(device);
+        using var encoder = new Encoder(device, adapter.Description1.Luid, width, height, (stamp, frame) =>
+        {
+            send(stamp, frame);
+            Interlocked.Increment(ref sent);
+            healthy();
+        });
+
+        Converter? converter = null;
+        ID3D11Texture2D? latest = null;
+        try
+        {
+            long lastSubmit = 0;
+            keyframe = true;
+            pointerDrawn = false;
+            while (!stopping)
+            {
+                encoder.ThrowIfFailed();
+                // Chỉ chờ hình mới khi bộ nén đã rảnh. AcquireNextFrame giữ khóa của thiết bị trong
+                // lúc chờ, nên gọi sớm hơn sẽ chặn chính bộ nén (thêm 100 ms khi hình ít đổi).
+                // Máy chậm thì Windows tự gộp các hình bị lỡ TRƯỚC khi nén, nên độ trễ không dồn lại.
+                if (!encoder.WaitForSlot(50)) continue;
+                bool dirty = false;
+                double stamp = 0;
+                var result = duplication.AcquireNextFrame(10, out var info, out var resource);
+                if (result.Success)
+                {
+                    try
+                    {
+                        if (info.LastMouseUpdateTime != 0) pointerDrawn = !info.PointerPosition.Visible;
+                        // LastPresentTime bằng 0: chỉ con trỏ di chuyển, hình không đổi.
+                        if (info.LastPresentTime != 0 || latest == null)
+                        {
+                            using var texture = resource!.QueryInterface<ID3D11Texture2D>();
+                            var size = texture.Description;
+                            if (latest == null || latest.Description.Width != size.Width
+                                || latest.Description.Height != size.Height)
+                            {
+                                converter?.Dispose();
+                                latest?.Dispose();
+                                converter = null;
+                                latest = null;
+                                latest = device.CreateTexture2D(new Texture2DDescription(
+                                    Format.B8G8R8A8_UNorm, size.Width, size.Height, 1, 1,
+                                    BindFlags.RenderTarget | BindFlags.ShaderResource));
+                                converter = new Converter(device, context, latest, width, height);
+                            }
+                            context.CopyResource(latest, texture);
+                            // Lần nhận đầu tiên gộp cả những hình có từ trước khi bắt đầu chụp.
+                            Interlocked.Add(ref captured, lastSubmit == 0 ? 1 : (int)Math.Max(1, info.AccumulatedFrames));
+                            dirty = true;
+                            double age = info.LastPresentTime == 0 ? 0
+                                : Stopwatch.GetElapsedTime(info.LastPresentTime).TotalMilliseconds;
+                            stamp = NowMs() - Math.Max(0, age);
+                        }
+                    }
+                    finally
+                    {
+                        resource?.Dispose();
+                        duplication.ReleaseFrame();
+                    }
+                }
+                else if (result != Vortice.DXGI.ResultCode.WaitTimeout) result.CheckError();
+
+                if (latest == null) continue;
+                if (!dirty && (keyframe || Environment.TickCount64 - lastSubmit > KeepAliveMs))
+                    (dirty, stamp) = (true, NowMs());
+                if (!dirty) continue;
+                bool force = keyframe;
+                if (force) keyframe = false;
+                encoder.Submit(converter!.Convert(), stamp, force);
+                lastSubmit = Environment.TickCount64;
+            }
+        }
+        finally
+        {
+            encoder.Dispose();  // trước các texture mà nó có thể còn đang đọc
+            converter?.Dispose();
+            latest?.Dispose();
+        }
+    }
+
+    static IDXGIOutput1 FindOutput(string display, out IDXGIAdapter1 adapter)
+    {
+        using var factory = DXGI.CreateDXGIFactory1<IDXGIFactory1>();
+        for (uint a = 0; factory.EnumAdapters1(a, out var candidate).Success; a++)
+        {
+            for (uint o = 0; candidate!.EnumOutputs(o, out var output).Success; o++)
+                using (output)
+                    if (output!.Description.DeviceName.TrimEnd('\0') == display)
+                    {
+                        adapter = candidate;
+                        return output.QueryInterface<IDXGIOutput1>();
+                    }
+            candidate.Dispose();
+        }
+        throw new InvalidOperationException($"không thấy màn hình {display}");
+    }
+}
+
+/// <summary>Đổi BGRA sang NV12 (BT.709, dải hẹp) và co giãn nếu cần, tất cả trên GPU.</summary>
+sealed class Converter : IDisposable
+{
+    const int Ring = 4;  // bộ nén có thể còn đọc hình trước khi hình sau được ghi
+    readonly ID3D11VideoContext context;
+    readonly ID3D11VideoProcessorEnumerator enumerator;
+    readonly ID3D11VideoProcessor processor;
+    readonly ID3D11VideoProcessorInputView input;
+    readonly (ID3D11Texture2D Texture, ID3D11VideoProcessorOutputView View)[] outputs;
+    int next;
+
+    public Converter(ID3D11Device device, ID3D11DeviceContext deviceContext, ID3D11Texture2D source,
+                     int width, int height)
+    {
+        using var video = device.QueryInterface<ID3D11VideoDevice>();
+        context = deviceContext.QueryInterface<ID3D11VideoContext>();
+        var from = source.Description;
+        enumerator = video.CreateVideoProcessorEnumerator(new VideoProcessorContentDescription
+        {
+            InputFrameFormat = VideoFrameFormat.Progressive,
+            InputFrameRate = new(Video.Fps, 1), OutputFrameRate = new(Video.Fps, 1),
+            InputWidth = from.Width, InputHeight = from.Height,
+            OutputWidth = (uint)width, OutputHeight = (uint)height,
+            Usage = VideoUsage.OptimalSpeed,
+        });
+        processor = video.CreateVideoProcessor(enumerator, 0);
+        context.VideoProcessorSetStreamColorSpace(processor, 0, new VideoProcessorColorSpace());
+        context.VideoProcessorSetOutputColorSpace(processor,
+            new VideoProcessorColorSpace { YCbCr_Matrix = 1, Nominal_Range = 1 });
+        context.VideoProcessorSetStreamFrameFormat(processor, 0, VideoFrameFormat.Progressive);
+        // Trình điều khiển hay tự "làm đẹp" video; chữ trên màn hình cần giữ nguyên.
+        context.VideoProcessorSetStreamAutoProcessingMode(processor, 0, false);
+        input = video.CreateVideoProcessorInputView(source, enumerator, new VideoProcessorInputViewDescription
+        { ViewDimension = VideoProcessorInputViewDimension.Texture2D });
+        outputs = new (ID3D11Texture2D, ID3D11VideoProcessorOutputView)[Ring];
+        for (int i = 0; i < Ring; i++)
+        {
+            var texture = device.CreateTexture2D(new Texture2DDescription(Format.NV12, (uint)width, (uint)height,
+                1, 1, BindFlags.RenderTarget | BindFlags.VideoEncoder));
+            outputs[i] = (texture, video.CreateVideoProcessorOutputView(texture, enumerator,
+                new VideoProcessorOutputViewDescription { ViewDimension = VideoProcessorOutputViewDimension.Texture2D }));
+        }
+    }
+
+    public ID3D11Texture2D Convert()
+    {
+        var (texture, view) = outputs[next];
+        next = (next + 1) % Ring;
+        context.VideoProcessorBlt(processor, view, 0, 1,
+            [new VideoProcessorStream { Enable = true, InputSurface = input }]).CheckError();
+        return texture;
+    }
+
+    public void Dispose()
+    {
+        foreach (var (texture, view) in outputs)
+        {
+            view.Dispose();
+            texture.Dispose();
+        }
+        input.Dispose();
+        processor.Dispose();
+        enumerator.Dispose();
+        context.Dispose();
+    }
+}
+
+/// <summary>Bộ nén H.264 phần cứng của Media Foundation, chạy bất đồng bộ.</summary>
+sealed unsafe class Encoder : IDisposable
+{
+    const uint Bitrate = 18_000_000;
+    const int StuckMs = 100;
+    static readonly Guid AdapterLuid = new("1d39518c-e220-4da8-a07f-ba172552d6b1");
+    static readonly Guid CodecApi = new("901db4c7-31ce-41a2-85dc-8fa0bf41b8da");
+    static readonly Guid LowLatency = new("9c27891a-ed7a-40e1-88e8-b22727a024ee");
+    static readonly Guid RateControl = new("1c0608e9-370c-4710-8a58-cb6181c42423");
+    static readonly Guid MeanBitrate = new("f7222374-2144-4815-b550-a37f8e12ee52");
+    static readonly Guid MaxBitrate = new("9651eae4-39b9-4ebf-85ef-d7f444ec7465");
+    static readonly Guid BFrames = new("8d390aac-dc5c-4200-b57f-814d04babab2");
+    static readonly Guid GopSize = new("95f31b26-95a4-41aa-9303-246a7fc6eef1");
+    static readonly Guid ForceKeyFrame = new("398c1b98-8353-475a-9ef2-8f265d260345");
+
+    readonly IMFTransform transform;
+    readonly IMFMediaEventGenerator events;
+    readonly IMFDXGIDeviceManager manager;
+    readonly Action<double, byte[]> output;
+    readonly Thread thread;
+    readonly object gate = new();
+    readonly Queue<double> stamps = new();  // không có B-frame nên ra đúng thứ tự vào
+    readonly bool providesSamples;
+    readonly int outputSize;
+    IntPtr codec;
+    byte[] header = [];
+    int wanted;          // số khung bộ nén đang xin
+    long submittedAt, index;
+    bool closed;
+    string? error;
+
+    static Encoder() => MediaFactory.MFStartup(false).CheckError();
+
+    public Encoder(ID3D11Device device, Vortice.Luid luid, int width, int height, Action<double, byte[]> output)
+    {
+        this.output = output;
+        manager = MediaFactory.MFCreateDXGIDeviceManager();
+        manager.ResetDevice(device).CheckError();
+        transform = Activate(luid, width, height);
+        events = transform.QueryInterface<IMFMediaEventGenerator>();
+        var info = transform.GetOutputStreamInfo(0);
+        providesSamples = (info.Flags & 0x300) != 0;  // PROVIDES_SAMPLES | CAN_PROVIDE_SAMPLES
+        outputSize = Math.Max(info.Size, width * height * 3 / 2);
+        transform.ProcessMessage(TMessageType.MessageNotifyBeginStreaming, 0);
+        transform.ProcessMessage(TMessageType.MessageNotifyStartOfStream, 0);
+        thread = new Thread(Pump) { IsBackground = true, Name = "encoder", Priority = ThreadPriority.AboveNormal };
+        thread.Start();
+    }
+
+    IMFTransform Activate(Vortice.Luid luid, int width, int height)
+    {
+        using var attributes = MediaFactory.MFCreateAttributes(1);
+        attributes.SetBlob(AdapterLuid, new Span<byte>(&luid, sizeof(Vortice.Luid))).CheckError();
+        MediaFactory.MFTEnum2(TransformCategoryGuids.VideoEncoder,
+            (uint)(EnumFlag.EnumFlagHardware | EnumFlag.EnumFlagSortandfilter),
+            new RegisterTypeInfo { GuidMajorType = MediaTypeGuids.Video, GuidSubtype = VideoFormatGuids.NV12 },
+            new RegisterTypeInfo { GuidMajorType = MediaTypeGuids.Video, GuidSubtype = VideoFormatGuids.H264 },
+            attributes, out var array, out var count);
+        var candidates = Enumerable.Range(0, (int)count)
+            .Select(i => new IMFActivate(Marshal.ReadIntPtr(array, i * IntPtr.Size))).ToList();
+        Marshal.FreeCoTaskMem(array);
+        IMFTransform? chosen = null;
+        string reason = "card đồ họa không có bộ nén H.264";
+        foreach (var candidate in candidates)
+            using (candidate)
+            {
+                if (chosen != null) continue;
+                try
+                {
+                    var name = candidate.GetAllocatedString(TransformAttributeKeys.MftFriendlyNameAttribute);
+                    chosen = Configure(candidate.ActivateObject<IMFTransform>(), width, height);
+                    Log.Write($"Bộ nén: {name}, {width}x{height}");
+                }
+                catch (SharpGenException e)
+                {
+                    reason = $"bộ nén không nhận {width}x{height}: {e.Message}";
+                    candidate.ShutdownObject();
+                }
+            }
+        return chosen ?? throw new InvalidOperationException(reason);
+    }
+
+    IMFTransform Configure(IMFTransform candidate, int width, int height)
+    {
+        try
+        {
+            using (var attributes = candidate.Attributes)
+                attributes.Set(TransformAttributeKeys.TransformAsyncUnlock, 1u).CheckError();
+            candidate.ProcessMessage(TMessageType.MessageSetD3DManager, (UIntPtr)(nint)manager.NativePointer);
+            codec = candidate.QueryInterfaceOrNull(CodecApi);
+            SetCodec(LowLatency, true);    // nếu không, bộ nén giữ lại vài khung
+            SetCodec(RateControl, 1u);     // VBR có trần
+            SetCodec(MeanBitrate, Bitrate);
+            SetCodec(MaxBitrate, Bitrate * 2);
+            SetCodec(BFrames, 0u);
+            SetCodec(GopSize, Video.Fps * 3600u);  // IDR chỉ khi iPad xin
+            using var to = MediaType(VideoFormatGuids.H264, width, height);
+            to.Set(MediaTypeAttributeKeys.AvgBitrate, Bitrate).CheckError();
+            to.Set(MediaTypeAttributeKeys.Mpeg2Profile, 100u).CheckError();  // High
+            candidate.SetOutputType(0, to, 0);
+            using var from = MediaType(VideoFormatGuids.NV12, width, height);
+            candidate.SetInputType(0, from, 0);
+            return candidate;
+        }
+        catch
+        {
+            ReleaseCodec();
+            candidate.Dispose();
+            throw;
+        }
+    }
+
+    static IMFMediaType MediaType(Guid format, int width, int height)
+    {
+        var type = MediaFactory.MFCreateMediaType();
+        type.Set(MediaTypeAttributeKeys.MajorType, MediaTypeGuids.Video).CheckError();
+        type.Set(MediaTypeAttributeKeys.Subtype, format).CheckError();
+        type.Set(MediaTypeAttributeKeys.FrameSize, (ulong)width << 32 | (uint)height).CheckError();
+        type.Set(MediaTypeAttributeKeys.FrameRate, (ulong)Video.Fps << 32 | 1).CheckError();
+        type.Set(MediaTypeAttributeKeys.PixelAspectRatio, 1UL << 32 | 1).CheckError();
+        type.Set(MediaTypeAttributeKeys.InterlaceMode, 2u).CheckError();      // progressive
+        type.Set(MediaTypeAttributeKeys.VideoPrimaries, 2u).CheckError();     // BT.709
+        type.Set(MediaTypeAttributeKeys.TransferFunction, 5u).CheckError();   // BT.709
+        type.Set(MediaTypeAttributeKeys.YuvMatrix, 1u).CheckError();          // BT.709
+        type.Set(MediaTypeAttributeKeys.VideoNominalRange, 2u).CheckError();  // 16-235
+        return type;
+    }
+
+    /// <summary>ICodecAPI::SetValue; thư viện không bọc sẵn giao diện này.</summary>
+    void SetCodec(Guid key, object value)
+    {
+        if (codec == 0) return;
+        long* variant = stackalloc long[3] { 0, 0, 0 };
+        (*(ushort*)variant, variant[1]) = value is uint number ? ((ushort)19, number) : ((ushort)11, 0xFFFF);
+        var set = (delegate* unmanaged[Stdcall]<IntPtr, Guid*, void*, int>)(*(void***)codec)[9];
+        int result = set(codec, &key, variant);
+        if (result < 0) Log.Write($"Bộ nén bỏ qua thiết lập {key}: 0x{result:X8}");
+    }
+
+    public void ThrowIfFailed()
+    {
+        if (error != null) throw new InvalidOperationException(error);
+    }
+
+    /// <summary>Chờ tới khi nén tiếp được: mỗi lúc chỉ một khung nằm trong bộ nén hoặc đang gửi.</summary>
+    public bool WaitForSlot(int milliseconds)
+    {
+        bool Ready() => wanted > 0
+            && (stamps.Count == 0 || Environment.TickCount64 - submittedAt > StuckMs);
+        lock (gate)
+        {
+            if (!Ready()) Monitor.Wait(gate, milliseconds);
+            return Ready();
+        }
+    }
+
+    public void Submit(ID3D11Texture2D picture, double stamp, bool key)
+    {
+        if (key) SetCodec(ForceKeyFrame, 1u);
+        using var buffer = MediaFactory.MFCreateDXGISurfaceBuffer(typeof(ID3D11Texture2D).GUID, picture, 0, false);
+        using (var plane = buffer.QueryInterface<IMF2DBuffer>())
+            buffer.CurrentLength = plane.ContiguousLength;
+        using var sample = MediaFactory.MFCreateSample();
+        sample.AddBuffer(buffer);
+        const long duration = 10_000_000 / Video.Fps;
+        sample.SampleTime = index++ * duration;
+        sample.SampleDuration = duration;
+        lock (gate)
+        {
+            wanted--;
+            stamps.Enqueue(stamp);
+            submittedAt = Environment.TickCount64;
+        }
+        transform.ProcessInput(0, sample, 0);
+    }
+
+    void Pump()
+    {
+        try
+        {
+            while (true)
+            {
+                using var e = events.GetEvent(0);
+                e.Status.CheckError();
+                if (e.EventType == MediaEventTypes.TransformNeedInput)
+                    lock (gate)
+                    {
+                        wanted++;
+                        Monitor.PulseAll(gate);
+                    }
+                else if (e.EventType == MediaEventTypes.TransformHaveOutput && TakeOutput() is { } frame)
+                {
+                    double stamp;
+                    lock (gate) stamp = stamps.TryPeek(out var first) ? first : Video.NowMs();
+                    if (!closed) output(stamp, frame);  // gửi xong mới nhận khung kế tiếp
+                    lock (gate)
+                    {
+                        stamps.TryDequeue(out var _);
+                        Monitor.PulseAll(gate);
+                    }
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            if (!closed) error = $"bộ nén dừng: {e.Message}";
+            lock (gate) Monitor.PulseAll(gate);
+        }
+    }
+
+    byte[]? TakeOutput()
+    {
+        var data = new OutputDataBuffer();
+        if (!providesSamples)
+        {
+            data.Sample = MediaFactory.MFCreateSample();
+            using var memory = MediaFactory.MFCreateMemoryBuffer(outputSize);
+            data.Sample.AddBuffer(memory);
+        }
+        var result = transform.ProcessOutput(ProcessOutputFlags.None, 1, ref data, out _);
+        data.Events?.Dispose();
+        using var sample = data.Sample;
+        if (result == Vortice.MediaFoundation.ResultCode.TransformStreamChange)
+        {
+            using var type = transform.GetOutputAvailableType(0, 0);
+            transform.SetOutputType(0, type, 0);
+            header = [];
+            return null;
+        }
+        result.CheckError();
+        if (header.Length == 0) header = SequenceHeader();
+        using var buffer = sample!.ConvertToContiguousBuffer();
+        buffer.Lock(out var pointer, out _, out var length);
+        try { return H264.Normalize(new ReadOnlySpan<byte>((void*)pointer, length), header); }
+        finally { buffer.Unlock(); }
+    }
+
+    byte[] SequenceHeader()
+    {
+        try
+        {
+            using var type = transform.GetOutputCurrentType(0);
+            return type.GetBlob(MediaTypeAttributeKeys.MpegSequenceHeader) ?? [];
+        }
+        catch (SharpGenException) { return []; }  // bộ nén tự kèm SPS/PPS trong hình
+    }
+
+    void ReleaseCodec()
+    {
+        if (codec != 0) Marshal.Release(codec);
+        codec = 0;
+    }
+
+    public void Dispose()
+    {
+        if (closed) return;
+        closed = true;
+        try { transform.ProcessMessage(TMessageType.MessageNotifyEndOfStream, 0); }
+        catch (SharpGenException) { }  // GPU đã mất thiết bị
+        // Shutdown làm GetEvent đang chờ trả về lỗi, nên luồng Pump thoát.
+        using (var shutdown = transform.QueryInterfaceOrNull<IMFShutdown>()) shutdown?.Shutdown();
+        thread.Join(2000);
+        ReleaseCodec();
+        events.Dispose();
+        transform.Dispose();
+        manager.Dispose();
+    }
+}

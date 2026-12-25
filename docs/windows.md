@@ -1,46 +1,46 @@
-# Làm bản cho Windows
+# Bản Windows
 
-Ghi chú bàn giao cho người (hoặc trợ lý AI) làm tiếp trên Windows: cách nói chuyện với iPad,
-phần nào dùng lại được, và những lỗi đã gặp trên Ubuntu.
+Ghi chú cho người (hoặc trợ lý AI) sửa tiếp: mã nằm ở đâu, cách nói chuyện với iPad, và những lỗi đã
+gặp trên cả hai hệ. Cách cài và dùng xem trong [README](../README.md#cài-trên-windows-11).
 
-Trạng thái: **chưa có mã Windows nào trong kho này.** Phần nói về Windows lấy từ tài liệu và mã
-của OpenDisplay, xem ngày 25/12/2026, chưa được thử với kho này.
+Đã thử ngày 25/12/2026 trên một bộ máy: Windows 11, Core i5-12500H (Intel Iris Xe và RTX 2050), iPad
+2360×1640. Độ trễ app iPad báo: khoảng 14 ms khi hình ít đổi, 18 đến 21 ms khi chạy video.
 
-## 1. Thử bản có sẵn trước
+## 1. Mã nằm ở đâu
 
-OpenDisplay đã có [bản Windows (beta)](https://opendisplay.app/docs/windows/sender/), dùng chung app
-iPad, mã nguồn GPL-3.0 viết bằng Rust. Theo tài liệu của họ, bản này đã có:
+Viết bằng C# (.NET 9), thư viện ngoài duy nhất là Vortice để gọi Direct3D và Media Foundation.
 
-- Màn hình phụ thật qua driver đã ký, chạy bằng USB hoặc Wi-Fi.
-- Cảm ứng, cuộn, Apple Pencil, con trỏ gửi riêng, xoay màn hình.
-- Cửa sổ và biểu tượng khay, nhớ vị trí màn hình, chạy cùng Windows.
-
-Tức là gần hết những gì bản Ubuntu làm. Thử nó với iPad trước, ghi lại chỗ còn thiếu, rồi chọn:
-
-| Kết quả thử | Nên làm |
-|---|---|
-| Đủ dùng | Không cần viết gì |
-| Thiếu giao diện tiếng Việt hoặc vài tính năng | Sửa từ [mã của họ](https://github.com/peetzweg/opendisplay/tree/main/windows/sender) |
-| Muốn tự làm để học | Theo các bước ở mục 6 |
-
-Điểm vướng đã biết: tệp chưa ký nên SmartScreen cảnh báo, Smart App Control thì chặn hẳn; máy
-Windows on Arm không tạo được màn hình phụ.
-
-## 2. Bản Ubuntu được ghép thế nào
-
-| Việc | Ubuntu (kho này) | Windows (cách OpenDisplay làm) |
+| Tệp trong `windows/` | Việc | Tương ứng bên Ubuntu |
 |---|---|---|
-| Nối USB | `usbmuxd`, socket `/run/usbmuxd` | Apple Mobile Device Service, TCP `127.0.0.1:27015` |
-| Màn hình ảo | Mutter `RecordVirtual` | Driver IddCx [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver), `SetDisplayConfig`, `ChangeDisplaySettingsEx` |
-| Lấy hình | PipeWire | DXGI Desktop Duplication |
-| Nén H.264 | GStreamer `vah264enc` | Media Foundation, đổi BGRA sang NV12 bằng D3D11 |
-| Chạm, cuộn | Mutter `RemoteDesktop` | `SetCursorPos`, `SendInput` |
-| Giao diện | GTK 4, Adwaita | Cửa sổ và khay Win32 |
-| Tự chạy | systemd | Mục "Start with Windows" |
+| `Protocol.cs`, `Placement.cs`, `Status.cs` | Giao thức, đổi tọa độ, vị trí, lời trạng thái; không gọi Windows nên kiểm tra được | Các hàm đầu `ipad_monitor.py` |
+| `Session.cs` | Một lần nối với iPad; `Service` chờ và nối lại | `Session`, `main` |
+| `Video.cs` | Chụp (Desktop Duplication), đổi màu, nén H.264 trên GPU | PipeWire, GStreamer |
+| `Displays.cs` | Gắn, gỡ, xoay, đặt chỗ màn hình ảo | Mutter `DisplayConfig` |
+| `Pointer.cs` | Chuột và hình con trỏ | Mutter `RemoteDesktop`, Xcursor |
+| `Program.cs`, `MainWindow.cs` | Khay hệ thống, cửa sổ | systemd, GTK |
+| `Driver.cs`, `install.ps1` | Cài driver và chương trình | `install.sh` |
 
-Dùng lại được từ `ipad_monitor.py`, vì không dính tới Linux: `recv_exact`, `read_message`, `annexb`,
-`touch_calls` (phép đổi tọa độ), `side_of`, `position`, `bounds`. Phải tách chúng ra trước, vì tệp này
-`import gi` ở đầu nên không nạp được trên Windows. Phần còn lại phải viết mới.
+Tham số khi cần tìm lỗi: `--verbose` ghi độ trễ vào nhật ký, `--mirror` chiếu màn hình chính mà không
+cần driver, `--quit` dừng bản đang chạy.
+
+## 2. Bài học riêng của Windows
+
+- **`AcquireNextFrame` giữ khóa của thiết bị D3D trong lúc chờ**, nên chặn luôn bộ nén: hình càng ít
+  đổi thì càng trễ (hơn 100 ms). Chỉ gọi nó khi bộ nén đã rảnh.
+- **Màn hình ảo vừa cài có thể bị Windows nhân đôi** thay vì mở rộng. Khi đó hai màn hình dùng chung
+  một nguồn; phải chuyển sang nguồn còn trống mới thành màn hình phụ.
+- **Khi kéo cửa sổ, Windows vẽ con trỏ thẳng vào hình**, nên iPad hiện hai con trỏ nếu vẫn gửi con trỏ
+  riêng. `PointerPosition.Visible` của Desktop Duplication cho biết lúc nào như vậy.
+- **Mỗi cửa sổ chỉ được vẽ theo một tỉ lệ.** Hai màn hình khác tỉ lệ thì phần vắt sang bên kia to nhỏ
+  khác đi. "Khớp cỡ với laptop" cho iPad cùng tỉ lệ với laptop, ở độ phân giải thấp hơn.
+- Sau khi đổi chế độ màn hình, Windows trễ khoảng 0,25 giây mới nhận lệnh chuột.
+- Driver không tạo màn hình nào nếu có quá khoảng 85 chế độ, nên `Driver.cs` chỉ ghi cỡ của các đời
+  iPad và chiếc đang cắm. iPad khác cỡ thì cắm vào rồi chạy lại `install.ps1`.
+- Bộ nén đầu tiên của mỗi tiến trình mất 1 đến 2 giây để khởi động; các lần sau khoảng 0,1 giây.
+- Windows 11 cho tiến trình không có cửa sổ chạy chậm lại; `KeepFullSpeed` tắt việc đó.
+- Khóa máy hoặc hộp thoại UAC làm mất quyền chụp. Chương trình giữ kết nối và chụp lại sau.
+- Defender có thể báo nhầm một dòng lệnh dài vừa tải tệp vừa có `ExecutionPolicy Bypass`. Chạy tệp
+  `install.ps1` thì không bị (đã thử một máy).
 
 ## 3. Giao thức với iPad
 
@@ -96,7 +96,7 @@ Vì vậy ảnh con trỏ PNG phải dưới 24000 byte.
 **Độ mượt**
 
 - **Bộ nén có thể giữ lại khung hình.** Trên Ubuntu nó giữ 2 khung, thêm 33 ms. Sửa xong còn khoảng
-  10 ms. Trên Windows cần bật chế độ độ trễ thấp (`CODECAPI_AVLowLatencyMode`) rồi **đo lại**.
+  10 ms. Trên Windows, `CODECAPI_AVLowLatencyMode` giải quyết việc này: khoảng 8 ms một khung.
 - **Khi chậm, bỏ khung thô trước khi nén**, đừng bỏ khung đã nén: bỏ khung đã nén làm hỏng hình cho
   tới IDR kế tiếp.
 - **Gửi con trỏ riêng**, đừng vẽ vào video, để chuột không phải chờ nén hình.
@@ -159,15 +159,10 @@ print(hello["type"], hello.get("panel"))
 Kết quả đúng có dạng `hello {'pixelsWide': 2360, 'pixelsHigh': 1640, ...}`. Báo lỗi kết nối tới cổng
 27015 nghĩa là dịch vụ của Apple chưa chạy.
 
-## 6. Nếu tự viết, làm theo thứ tự này
+## 6. Chưa làm hoặc chưa thử
 
-1. Chạy được đoạn kiểm tra ở mục 5.
-2. Gửi `welcome`, `streamConfig` và một tệp H.264 có sẵn, thấy hình trên iPad.
-3. Chụp màn hình chính, nén bằng GPU, gửi trực tiếp. Đo độ trễ.
-4. Cài driver màn hình ảo, chuyển sang chụp màn hình ảo.
-5. Con trỏ, rồi chạm và cuộn.
-6. Tự nối lại: rút cáp, khóa iPad, khóa máy, ngủ máy.
-7. Xoay, nhớ vị trí, giao diện, tự chạy cùng Windows.
+- Chưa thử thật: khóa máy, ngủ ngắn, ngủ dài, cắm thêm màn hình ngoài, và `uninstall.ps1`.
+- Chưa có: quán tính khi cuộn, Apple Pencil, âm thanh, Wi-Fi, nén bằng CPU khi GPU không hỗ trợ.
 
-Giấy phép của kho này là GPL-3.0, cùng loại với OpenDisplay, nên có thể lấy mã của họ nếu giữ nguyên
-ghi công và giấy phép.
+Cách tạo thiết bị cho driver và gắn màn hình ảo phỏng theo bản Windows của
+[OpenDisplay](https://github.com/peetzweg/opendisplay/tree/main/windows/sender), cùng giấy phép GPL-3.0.
