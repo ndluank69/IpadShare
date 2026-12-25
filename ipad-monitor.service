@@ -1,0 +1,15 @@
+[Unit]
+Description=iPad làm màn hình thứ 2 qua USB
+After=graphical-session.target
+PartOf=graphical-session.target
+StartLimitIntervalSec=60
+# Đủ rộng để gạt công tắc bật/tắt liên tục, vẫn chặn được lỗi lặp mãi (5 giây một lần).
+StartLimitBurst=10
+
+[Service]
+ExecStart=/usr/bin/python3 -u %h/.local/share/ipad-monitor/ipad_monitor.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

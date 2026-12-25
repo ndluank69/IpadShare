@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Màn hình iPad
+Comment=Xem kết nối và bật/tắt iPad làm màn hình thứ hai
+Keywords=ipad;monitor;display;man hinh;
+Exec=/usr/bin/python3 "@APP@/ipad_monitor_window.py"
+Icon=local.IpadMonitor
+Categories=Utility;
+StartupNotify=true

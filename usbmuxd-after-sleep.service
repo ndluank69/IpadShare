@@ -1,0 +1,14 @@
+# usbmuxd 1.1.1 mất iPad khi máy ngủ dậy mà không nhận lại, dù cáp vẫn cắm.
+# Cài:  sudo install -m 644 usbmuxd-after-sleep.service /etc/systemd/system/ && sudo systemctl enable usbmuxd-after-sleep
+# Gỡ:   sudo systemctl disable usbmuxd-after-sleep && sudo rm /etc/systemd/system/usbmuxd-after-sleep.service
+[Unit]
+Description=Cho usbmuxd nhận lại iPad sau khi máy ngủ dậy
+# suspend.target chỉ đạt tới khi máy đã thức dậy
+After=suspend.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl try-restart usbmuxd.service
+
+[Install]
+WantedBy=suspend.target

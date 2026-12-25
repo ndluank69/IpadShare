@@ -1,0 +1,6 @@
+{
+  "uuid": "ipad-monitor@local",
+  "name": "iPad monitor cursor",
+  "description": "Giữ con trỏ chuột mượt trên màn hình iPad khi hình đứng yên; nút bật/tắt iPad trong Quick Settings",
+  "shell-version": ["50"]
+}
