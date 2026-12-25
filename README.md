@@ -13,6 +13,10 @@ Có cảm ứng, tự xoay, tự nối lại, không cần Wi-Fi.
 > [OpenDisplay](https://apps.apple.com/us/app/opendisplay/id6780264891) app. Install with
 > `./install.sh`. The interface is in Vietnamese.
 
+> **Dùng Windows?** Phần mềm này chỉ chạy trên Ubuntu. Hãy dùng
+> [bản Windows của OpenDisplay](https://opendisplay.app/docs/windows/sender/) với cùng app trên iPad.
+> Muốn tự làm bản Windows thì xem [ghi chú bàn giao](docs/windows.md).
+
 ## Cần có
 
 | | |
@@ -74,6 +78,13 @@ Nhấn phím `Super`, gõ **iPad**, mở **Màn hình iPad**:
 
 Vị trí và tỉ lệ được nhớ cho những lần nối sau.
 
+### 5. Khóa máy, ngủ và gập nắp
+
+- **Khóa hoặc cho laptop ngủ:** iPad tạm mất hình, rồi tự có lại vài giây sau khi bạn mở khóa.
+- **Ngủ lâu:** nếu iPad cũng đã khóa, hãy mở khóa iPad và mở lại OpenDisplay.
+- ⚠️ **Gập nắp khi iPad còn cắm thì laptop không ngủ**, vì GNOME coi iPad là màn hình ngoài. Hãy rút
+  cáp hoặc chọn **Tạm ngưng** trước khi cất laptop vào túi, để máy khỏi nóng và hao pin.
+
 ## Khi gặp trục trặc
 
 | Hiện tượng | Cách xử lý |
@@ -119,6 +130,7 @@ sudo rm /etc/systemd/system/usbmuxd-after-sleep.service
 | `ipad_monitor_window.py` | Cửa sổ trạng thái |
 | `gnome-extension/` | Con trỏ mượt và nút iPad trong Quick Settings |
 | `usbmuxd-after-sleep.service` | Nhận lại iPad sau khi máy ngủ |
+| `docs/windows.md` | Ghi chú để làm bản Windows |
 | `test_ipad_monitor.py` | Tự kiểm tra, không cần iPad: `python3 test_ipad_monitor.py` |
 
 GNOME tạo màn hình ảo, GPU nén H.264, rồi hình đi qua `usbmuxd` tới iPad theo
