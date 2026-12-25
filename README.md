@@ -3,43 +3,78 @@
 
 # Màn hình iPad
 
-**Biến iPad thành màn hình thứ hai của laptop Ubuntu, qua cáp USB.**
+**Biến iPad thành màn hình thứ hai của laptop Ubuntu hoặc Windows 11, qua cáp USB.**
 
 Có cảm ứng, tự xoay, tự nối lại, không cần Wi-Fi.
 </div>
 
-> **English:** Use an iPad as a second monitor for Ubuntu (GNOME 50, Wayland) over USB, with
-> touch, scrolling, rotation and auto-reconnect. The iPad runs the free
+> **English:** Use an iPad as a second monitor for Ubuntu (GNOME 50, Wayland) or Windows 11 over
+> USB, with touch, scrolling, rotation and auto-reconnect. The iPad runs the free
 > [OpenDisplay](https://apps.apple.com/us/app/opendisplay/id6780264891) app. Install with
-> `./install.sh`. The interface is in Vietnamese.
+> `./install.sh` on Ubuntu or `windows\install.ps1` on Windows. The interface is in Vietnamese.
 
-> **Dùng Windows?** Phần mềm này chỉ chạy trên Ubuntu. Hãy dùng
-> [bản Windows của OpenDisplay](https://opendisplay.app/docs/windows/sender/) với cùng app trên iPad.
-> Muốn tự làm bản Windows thì xem [ghi chú bàn giao](docs/windows.md).
+**Cài đặt:** [Windows 11](#cài-trên-windows-11) · [Ubuntu](#cài-trên-ubuntu)
 
 ## Cần có
 
 | | |
 |---|---|
-| **Laptop** | Ubuntu 26.04 (GNOME 50, Wayland), card đồ họa nén được H.264 qua VA-API |
+| **Laptop Windows** | Windows 11 bản x64, card đồ họa nén được H.264 (Intel, AMD, NVIDIA đời gần đây) |
+| **Laptop Ubuntu** | Ubuntu 26.04 (GNOME 50, Wayland), card đồ họa nén được H.264 qua VA-API |
 | **iPad** | App miễn phí [OpenDisplay](https://apps.apple.com/us/app/opendisplay/id6780264891) từ App Store |
 | **Cáp** | Cáp USB **truyền được dữ liệu**, không phải loại chỉ sạc |
 
-Mới thử trên một bộ máy: laptop Intel Iris Xe và iPad gen 11 (A16). Máy khác có thể chạy nhưng
-chưa được kiểm chứng.
+Mới thử trên laptop Intel Iris Xe với iPad 2360×1640. Máy khác có thể chạy nhưng chưa được kiểm chứng.
 
 ## Cài đặt
 
-Mở Terminal và chạy:
+### Cài trên Windows 11
+
+**Bước 1.** Cài app **Apple Devices** từ Microsoft Store, để máy nói chuyện được với iPad qua cáp.
+
+**Bước 2.** Mở **Terminal** (PowerShell), cài Git và .NET SDK 9:
+
+```powershell
+winget install Git.Git
+winget install Microsoft.DotNet.SDK.9
+```
+
+**Bước 3.** Cắm iPad, mở khóa, chọn **Tin cậy**, rồi mở app OpenDisplay. Làm trước bước 4 để driver
+có đúng cỡ màn hình của iPad.
+
+**Bước 4.** Đóng Terminal, mở lại (để nhận Git và .NET vừa cài), rồi chạy:
+
+```powershell
+git clone https://github.com/ndluank69/IpadShare.git
+cd IpadShare
+powershell -ExecutionPolicy Bypass -File windows\install.ps1
+```
+
+Bấm **Yes** khi Windows hỏi quyền quản trị: bước đó cài driver màn hình ảo
+[Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver). Màn hình có thể nháy
+một lần. Khi hiện chữ **Xong**, iPad tự sáng lên sau vài giây.
+
+### Cài trên Ubuntu
+
+**Bước 1.** Mở Terminal và chạy:
 
 ```sh
 sudo apt install -y git
-git clone https://github.com/ndluank69/linux-to-ipad.git
-cd linux-to-ipad
+git clone https://github.com/ndluank69/IpadShare.git
+cd IpadShare
 ./install.sh
 ```
 
-Sau đó **đăng xuất rồi đăng nhập lại một lần**. Cài xong có thể xóa thư mục vừa tải.
+Nhập mật khẩu khi được hỏi. Đừng chạy cả script bằng `sudo`.
+
+**Bước 2.** **Đăng xuất rồi đăng nhập lại một lần**, để bật con trỏ mượt và nút iPad.
+
+**Bước 3.** Cắm iPad, mở khóa, chọn **Tin cậy**, rồi mở app OpenDisplay.
+
+### Cập nhật
+
+Trong thư mục đã tải về, chạy `git pull` rồi chạy lại lệnh cài ở trên. Thiết lập được giữ nguyên. Nếu
+bạn đã xóa thư mục đó thì tải lại như lúc đầu.
 
 ## Hướng dẫn sử dụng
 
@@ -52,7 +87,8 @@ cáp và mở OpenDisplay, vì phần kết nối tự chạy khi bạn đăng n
 
 ### 2. Xem trạng thái
 
-Nhấn phím `Super`, gõ **iPad**, mở **Màn hình iPad**:
+- **Windows:** bấm biểu tượng iPad ở khay hệ thống (có thể nằm sau mũi tên **^**).
+- **Ubuntu:** nhấn phím `Super`, gõ **iPad**, mở **Màn hình iPad**.
 
 ![Ba trạng thái của cửa sổ: đã kết nối, đang chờ iPad, đang tắt](docs/trang-thai.png)
 
@@ -70,15 +106,23 @@ Nhấn phím `Super`, gõ **iPad**, mở **Màn hình iPad**:
 
 ### 4. Tùy chỉnh
 
-| Muốn | Cách làm |
-|---|---|
-| Đặt iPad bên trái, phải, trên hoặc dưới | **Settings → Displays**, kéo ô màn hình iPad |
-| Chữ to hoặc nhỏ hơn | **Settings → Displays**, chọn iPad, đổi **Scale** |
-| Bật/tắt nhanh | Nút **iPad** trong menu góc trên bên phải |
+| Muốn | Trên Windows | Trên Ubuntu |
+|---|---|---|
+| Đặt iPad bên trái, phải, trên hoặc dưới | **Settings → System → Display**, kéo ô màn hình iPad | **Settings → Displays**, kéo ô màn hình iPad |
+| Chữ to hoặc nhỏ hơn | Cũng ở đó, chọn iPad, đổi **Scale** | Cũng ở đó, chọn iPad, đổi **Scale** |
+| Bật/tắt nhanh | Chuột phải biểu tượng iPad ở khay | Nút **iPad** trong menu góc trên bên phải |
 
 Vị trí và tỉ lệ được nhớ cho những lần nối sau.
 
-### 5. Khóa máy, ngủ và gập nắp
+**Trên Windows, cửa sổ nằm vắt ngang hai màn hình bị to nhỏ khác nhau?** Windows chỉ vẽ mỗi cửa sổ theo
+một tỉ lệ. Mở cửa sổ **Màn hình iPad** và chọn:
+
+| Khớp cỡ với laptop | Kết quả |
+|---|---|
+| Bật | Kéo cửa sổ qua lại không bị đổi cỡ, nhưng hình trên iPad kém nét hơn |
+| Tắt (mặc định) | iPad nét nhất, nhưng phần cửa sổ nằm bên laptop trông to lên |
+
+### 5. Khóa máy, ngủ và gập nắp (Ubuntu)
 
 - **Khóa hoặc cho laptop ngủ:** iPad tạm mất hình, rồi tự có lại vài giây sau khi bạn mở khóa.
 - **Ngủ lâu:** nếu iPad cũng đã khóa, hãy mở khóa iPad và mở lại OpenDisplay.
@@ -91,25 +135,48 @@ Vị trí và tỉ lệ được nhớ cho những lần nối sau.
 |---|---|
 | Báo cắm cáp dù đã cắm | Mở khóa iPad, chọn **Tin cậy**, hoặc thử cáp khác |
 | Báo mở OpenDisplay | Mở app trên iPad và để app ở phía trước |
+
+**Trên Windows**
+
+| Hiện tượng | Cách xử lý |
+|---|---|
+| Báo cài app Apple Devices | Cài app đó từ Microsoft Store, mở lên một lần rồi cắm lại iPad |
+| Báo chưa có màn hình ảo, hoặc màn hình ảo không có cỡ phù hợp | Cắm iPad, mở OpenDisplay, rồi chạy lại `install.ps1` |
+| Bật **Khớp cỡ với laptop** mà không đổi | Cũng chạy lại `install.ps1` khi iPad đang cắm |
+
+Xem nhật ký: chuột phải vào biểu tượng iPad ở khay, chọn **Xem nhật ký**.
+
+**Trên Ubuntu**
+
+| Hiện tượng | Cách xử lý |
+|---|---|
 | Báo GNOME đang chặn chia sẻ màn hình | Mở khóa laptop. Nếu vẫn bị, đăng xuất rồi đăng nhập lại |
 | Vẫn bị chặn sau mỗi lần khóa máy | Tắt tiện ích GNOME của app Any Display nếu có cài; nó có thể gây kẹt quyền chia sẻ |
 | Con trỏ giật khi hình đứng yên | Đăng xuất rồi đăng nhập lại để GNOME nạp tiện ích đi kèm |
 
-Xem nhật ký khi cần báo lỗi:
-
-```sh
-journalctl --user -u ipad-monitor -n 30
-```
+Xem nhật ký: `journalctl --user -u ipad-monitor -n 30`
 
 ## Giới hạn hiện tại
 
 - Chưa có âm thanh, Apple Pencil, bấm chuột phải bằng cảm ứng và kết nối Wi-Fi.
 - Khi iPad chia đôi màn hình, hình thu nhỏ lại và có viền đen.
-- Khi xoay iPad, cửa sổ đang toàn màn hình (F11, video) bị GNOME đưa về laptop.
 - Khi rút cáp, cửa sổ trên iPad chuyển về laptop.
-- GNOME hiện nút chia sẻ màn hình trên thanh trên cùng trong lúc dùng, vì iPad điều khiển được chuột.
+- **Windows:** cuộn không trôi theo quán tính sau khi nhấc tay. Chạm không tác dụng lên cửa sổ chạy bằng
+  quyền quản trị, như Task Manager. Chưa thử kỹ việc khóa máy và ngủ.
+- **Ubuntu:** khi xoay iPad, cửa sổ đang toàn màn hình (F11, video) bị GNOME đưa về laptop. GNOME hiện
+  nút chia sẻ màn hình trên thanh trên cùng trong lúc dùng, vì iPad điều khiển được chuột.
 
 ## Gỡ cài đặt
+
+### Gỡ trên Windows
+
+Trong thư mục đã tải về, chạy lệnh sau và bấm **Yes** khi được hỏi. Lệnh này gỡ cả driver màn hình ảo:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File windows\uninstall.ps1
+```
+
+### Gỡ trên Ubuntu
 
 ```sh
 systemctl --user disable --now ipad-monitor
@@ -130,10 +197,12 @@ sudo rm /etc/systemd/system/usbmuxd-after-sleep.service
 | `ipad_monitor_window.py` | Cửa sổ trạng thái |
 | `gnome-extension/` | Con trỏ mượt và nút iPad trong Quick Settings |
 | `usbmuxd-after-sleep.service` | Nhận lại iPad sau khi máy ngủ |
-| `docs/windows.md` | Ghi chú để làm bản Windows |
+| `windows/` | Bản Windows (C#); tự kiểm tra: `dotnet run --project windows/tests` |
+| `docs/windows.md` | Bản Windows hoạt động thế nào, và các lỗi đã gặp |
 | `test_ipad_monitor.py` | Tự kiểm tra, không cần iPad: `python3 test_ipad_monitor.py` |
 
-GNOME tạo màn hình ảo, GPU nén H.264, rồi hình đi qua `usbmuxd` tới iPad theo
+Hệ điều hành tạo màn hình ảo, GPU nén H.264, rồi hình đi qua dịch vụ USB (`usbmuxd` trên Ubuntu, dịch
+vụ của Apple trên Windows) tới iPad theo
 [giao thức OpenDisplay](https://github.com/peetzweg/opendisplay/blob/HEAD/PROTOCOL.md).
 
 ## Ghi công và giấy phép
