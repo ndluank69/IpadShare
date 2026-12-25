@@ -45,8 +45,8 @@ có đúng cỡ màn hình của iPad.
 **Bước 4.** Đóng Terminal, mở lại (để nhận Git và .NET vừa cài), rồi chạy:
 
 ```powershell
-git clone https://github.com/ndluank69/linux-to-ipad.git
-cd linux-to-ipad
+git clone https://github.com/ndluank69/IpadShare.git
+cd IpadShare
 powershell -ExecutionPolicy Bypass -File windows\install.ps1
 ```
 
@@ -60,8 +60,8 @@ một lần. Khi hiện chữ **Xong**, iPad tự sáng lên sau vài giây.
 
 ```sh
 sudo apt install -y git
-git clone https://github.com/ndluank69/linux-to-ipad.git
-cd linux-to-ipad
+git clone https://github.com/ndluank69/IpadShare.git
+cd IpadShare
 ./install.sh
 ```
 
