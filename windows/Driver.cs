@@ -90,7 +90,11 @@ static unsafe class Driver
         foreach (var panel in Panels) Matched(panel, 100);
         try
         {
-            using var socket = Usbmux.ConnectApp(Usbmux.FindIpad());
+            // Khi tạo danh sách mode lúc cài, không chọn nhầm thiết bị USB đầu tiên.
+            // Chỉ đọc hello của thiết bị duy nhất, không gửi hình hay nhận điều khiển.
+            var devices = Usbmux.ListDevices();
+            if (devices.Count != 1) throw new WaitException("Cần đúng một iPhone/iPad để đọc kích thước panel.");
+            using var socket = Usbmux.ConnectApp(devices[0]);
             var panel = Touch.PanelSize(Framing.Read(socket));
             if (panel.Width < panel.Height) panel = (panel.Height, panel.Width);
             Matched(panel, 100, 125, 150, 175);  // cho chế độ khớp cỡ với laptop

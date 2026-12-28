@@ -52,7 +52,9 @@ powershell -ExecutionPolicy Bypass -File windows\install.ps1
 
 Bấm **Yes** khi Windows hỏi quyền quản trị: bước đó cài driver màn hình ảo
 [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver). Màn hình có thể nháy
-một lần. Khi hiện chữ **Xong**, iPad tự sáng lên sau vài giây.
+một lần. Khi hiện chữ **Xong**, chọn thiết bị trong hộp thoại trên Windows và cho phép kết nối.
+Bạn có thể cho phép một lần hoặc ghi nhớ thiết bị có định danh ổn định.
+Để thu hồi quyền, mở **Thiết bị** trong cửa sổ Màn hình iPad.
 
 ### Cài trên Ubuntu
 
@@ -95,7 +97,7 @@ cáp và mở OpenDisplay, vì phần kết nối tự chạy khi bạn đăng n
 | Màu | Trạng thái | Bạn cần làm |
 |---|---|---|
 | 🟢 Xanh lá | Đã kết nối | Không cần làm gì |
-| 🟠 Cam nhấp nháy | Đang chờ iPad | Làm theo dòng chữ ngay bên dưới |
+| 🟠 Cam | Đang chờ iPad | Làm theo dòng chữ ngay bên dưới |
 | ⚪ Xám | Đang tắt | Gạt công tắc để bật |
 
 Đóng cửa sổ này **không** làm ngắt iPad.
@@ -104,7 +106,21 @@ cáp và mở OpenDisplay, vì phần kết nối tự chạy khi bạn đăng n
 
 ![Chạm một ngón để bấm, chạm rồi kéo để di chuyển, vuốt hai ngón để cuộn, xoay iPad để đổi chiều](docs/cu-chi.svg)
 
+**Trên Windows**, mở **Điều khiển** để chọn chế độ.
+
+- **Cảm ứng độc lập** là mặc định. Windows có thể chuyển thao tác chạm thành chuột tùy ứng dụng.
+- **Con trỏ ảo (thử nghiệm)** gửi lệnh trực tiếp đến cửa sổ. Một số ứng dụng bỏ qua lệnh hoặc thay đổi tiêu điểm. Hai màn hình vẫn dùng chung một phiên Windows.
+- **Giả lập chuột truyền thống** di chuyển chuột hệ thống như bản cũ.
+- **Chỉ xem** tắt thao tác điều khiển từ thiết bị.
+
+Ở hai chế độ đầu, chạm để chọn vùng rồi vuốt hai ngón để cuộn. Khi chưa có điểm chạm, ứng dụng dùng giữa màn hình phụ.
+
 ### 4. Tùy chỉnh
+
+Trên Windows, vào **Hình ảnh** để chọn 15, 30 hoặc 60 FPS và bitrate từ 5 đến 100 Mbps.
+Mặc định là 60 FPS, 18 Mbps. Tùy chọn tự giảm bitrate khi nghẽn mặc định tắt và phụ thuộc bộ nén.
+Trang **Hiệu năng** hiển thị số liệu của phiên. Dấu "—" nghĩa là chưa có dữ liệu.
+
 
 | Muốn | Trên Windows | Trên Ubuntu |
 |---|---|---|
