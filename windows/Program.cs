@@ -56,8 +56,7 @@ static class Program
     {
         get
         {
-            using var key = Registry.CurrentUser.OpenSubKey(RunKey);
-            return key?.GetValue("IpadMonitor") != null;
+            return TryGetAutoStart(out var enabled) && enabled;
         }
         set
         {
@@ -65,6 +64,19 @@ static class Program
             if (value) key.SetValue("IpadMonitor", $"\"{Environment.ProcessPath}\" --background");
             else key.DeleteValue("IpadMonitor", false);
         }
+    }
+
+    public static bool TryGetAutoStart(out bool enabled)
+    {
+        enabled = false;
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(RunKey);
+            enabled = key?.GetValue("IpadMonitor") != null;
+            return true;
+        }
+        catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+        { return false; }
     }
 }
 
@@ -77,6 +89,8 @@ sealed class Tray : IDisposable
     readonly ToolStripMenuItem autoStart = new("Tự chạy khi đăng nhập");
     readonly Control ui = new();  // để chuyển việc về luồng giao diện
     readonly List<RegisteredWaitHandle> waits = [];
+    readonly SemaphoreSlim transitions = new(1, 1);
+    volatile bool quitting;
     MainWindow? window;
     Look? shown;
 
@@ -84,6 +98,7 @@ sealed class Tray : IDisposable
     {
         this.service = service;
         _ = ui.Handle;
+        service.ApprovalPrompt = PromptDevices;
         var menu = new ContextMenuStrip();
         menu.Items.Add("Mở cửa sổ", null, (_, _) => ShowWindow());
         menu.Items.Add(enabled);
@@ -91,9 +106,18 @@ sealed class Tray : IDisposable
         menu.Items.Add("Xem nhật ký", null, (_, _) => Open(Log.File));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Thoát", null, (_, _) => Quit());
-        menu.Opening += (_, _) => (enabled.Checked, autoStart.Checked) = (service.Status.Running, Program.AutoStart);
+        menu.Opening += (_, _) =>
+        {
+            enabled.Checked = Settings.Current.Enabled;
+            autoStart.Enabled = Program.TryGetAutoStart(out bool on);
+            autoStart.Checked = on;
+        };
         enabled.Click += (_, _) => SetEnabled(!service.Status.Running);
-        autoStart.Click += (_, _) => Program.AutoStart = !Program.AutoStart;
+        autoStart.Click += (_, _) =>
+        {
+            try { Program.AutoStart = !Program.AutoStart; }
+            catch (Exception e) { MessageBox.Show(e.Message, "IpadShare", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+        };
         icon.ContextMenuStrip = menu;
         icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ShowWindow(); };
 
@@ -101,7 +125,7 @@ sealed class Tray : IDisposable
             handle, (_, _) => ui.BeginInvoke(action), null, -1, false));
         On(show, ShowWindow);
         On(quit, Quit);
-        service.Changed += () => ui.BeginInvoke(Refresh);
+        service.Changed += () => { if (!quitting && !ui.IsDisposed) ui.BeginInvoke(Refresh); };
         // Đăng xuất hoặc tắt máy: gỡ màn hình ảo để lần sau không còn màn hình "ma".
         SystemEvents.SessionEnding += (_, _) => service.Stop();
         Refresh();
@@ -112,7 +136,7 @@ sealed class Tray : IDisposable
     {
         if (window == null)
         {
-            window = new MainWindow(SetEnabled);
+            window = new MainWindow(service, SetEnabled);
             window.FormClosed += (_, _) => window = null;
             window.Update(service.Status);
         }
@@ -121,11 +145,39 @@ sealed class Tray : IDisposable
         window.Activate();
     }
 
-    void SetEnabled(bool on)
+    async void SetEnabled(bool on)
     {
+        if (quitting) return;
         Settings.Change(s => s with { Enabled = on });
-        if (on) service.Start();
-        else Task.Run(service.Stop);  // gỡ màn hình mất chừng một giây, đừng làm đứng cửa sổ
+        await transitions.WaitAsync();
+        try
+        {
+            if (quitting) return;
+            if (Settings.Current.Enabled) service.Start();
+            else await Task.Run(service.Stop);
+        }
+        finally { transitions.Release(); }
+    }
+
+    DeviceApproval? PromptDevices(IReadOnlyList<AppleUsbDevice> choices, CancellationToken cancel)
+    {
+        var result = new TaskCompletionSource<DeviceApproval?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var registration = cancel.Register(() => result.TrySetCanceled(cancel));
+        if (quitting || ui.IsDisposed) return null;
+        ui.BeginInvoke(() =>
+        {
+            if (cancel.IsCancellationRequested || quitting) { result.TrySetCanceled(); return; }
+            using var dialog = new ApprovalDialog(choices);
+            _ = dialog.Handle;
+            using var close = cancel.Register(() =>
+            {
+                try { if (dialog.IsHandleCreated && !dialog.IsDisposed) dialog.BeginInvoke(dialog.Close); }
+                catch (InvalidOperationException) { }
+            });
+            try { if (!cancel.IsCancellationRequested) dialog.ShowDialog(); result.TrySetResult(dialog.Approval); }
+            catch (Exception error) { result.TrySetException(error); }
+        });
+        return result.Task.GetAwaiter().GetResult();
     }
 
     void Refresh()
@@ -144,6 +196,7 @@ sealed class Tray : IDisposable
 
     void Quit()
     {
+        quitting = true;
         icon.Visible = false;
         service.Stop();
         Application.Exit();

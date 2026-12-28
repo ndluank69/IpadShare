@@ -122,4 +122,46 @@ Check(Connect() == null);
 serving.Wait();
 var last = string.Concat(requests[^1].Where(c => !char.IsWhiteSpace(c)));
 Check(last.Contains("<integer>10275</integer>") && last.Contains("<key>DeviceID</key><integer>1</integer>"));
+// So sánh từng byte với giao thức cũ khi dùng lại bộ đệm có dữ liệu thừa.
+var reused = new byte[131072];
+foreach (var length in new[]{ 100000, 3, 1250, 0 })
+{
+    byte[] sample = new byte[length];
+    new Random(7).NextBytes(sample);
+    var expected = Framing.Pack("""{"cap":1.250,"snd":23456789.125}"""u8, sample);
+    int written = Framing.WriteFrame(reused, sample, 1.25, 23456789.125);
+    Check(reused.AsSpan(0, written).SequenceEqual(expected));
+}
+Check(H264.Normalize(B(S4, 9, 1), []).Length == 0);
+Check(H264.Normalize([], header).Length == 0);
+if (args.Contains("--bench"))
+{
+    var body = new byte[37500]; // 18 Mbps / 60 FPS
+    long Measure(bool pool)
+    {
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int i=0; i<1000; i++)
+        {
+            if (pool)
+            {
+                var buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(body.Length+128);
+                Framing.WriteFrame(buffer, body, i, i+1);
+                System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
+            }
+            else
+            {
+                var stamp = Encoding.UTF8.GetBytes(FormattableString.Invariant(
+                    $$"""{"cap":{{(double)i:F3}},"snd":{{(double)(i+1):F3}}}"""));
+                GC.KeepAlive(Framing.Pack(stamp,body));
+            }
+        }
+        return GC.GetAllocatedBytesForCurrentThread()-start;
+    }
+    Measure(true); Measure(false);
+    Console.WriteLine($"1000 packets, managed allocation bytes: original={Measure(false)}, pooled={Measure(true)}");
+}
+DeviceTrustTests.Run();
+InputTests.Run();
+SettingsTests.Run();
+VideoMetricsTests.Run();
 Console.WriteLine("OK");

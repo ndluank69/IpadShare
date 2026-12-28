@@ -2,7 +2,7 @@ using static IpadMonitor.Native;
 
 namespace IpadMonitor;
 
-public record Screen(string Name, Box Box, bool Primary, int Scale, string Path)
+public record Screen(string Name, Box Box, bool Primary, int Scale, string Path, double? RefreshHz = null)
 {
     /// <summary>Màn hình ảo của Virtual Display Driver (mã EDID là MTT1337).</summary>
     public bool Virtual => Displays.IsVirtual(Path);
@@ -59,7 +59,8 @@ public static unsafe class Displays
             var r = info.Monitor;
             if (GetDpiForMonitor(monitor, 0, out var dpi, out _) != 0) dpi = 96;
             screens.Add(new(info.Device, new(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top),
-                (info.Flags & 1) != 0, (int)(dpi * 100 / 96), targets.GetValueOrDefault(info.Device, "")));
+                (info.Flags & 1) != 0, (int)(dpi * 100 / 96), targets.GetValueOrDefault(info.Device, ""),
+                Refresh(info.Device)));
             return true;
         }, 0);
         return screens;
@@ -98,7 +99,8 @@ public static unsafe class Displays
     static bool Change(string device, DevMode mode)
     {
         mode.Size = (ushort)sizeof(DevMode);
-        return ChangeDisplaySettingsExW(device, &mode, 0, 0x10000001, 0) == 0  // UPDATEREGISTRY | NORESET
+        return ChangeDisplaySettingsExW(device, &mode, 0, 0x2, 0) == 0 // CDS_TEST
+            && ChangeDisplaySettingsExW(device, &mode, 0, 0x10000001, 0) == 0  // UPDATEREGISTRY | NORESET
             && ChangeDisplaySettingsExW(null, null, 0, 0, 0) == 0;
     }
 
@@ -119,11 +121,28 @@ public static unsafe class Displays
         return false;
     }
 
+    static double? Refresh(string device)
+    {
+        var mode = new DevMode { Size = (ushort)sizeof(DevMode) };
+        return EnumDisplaySettingsW(device, -1, &mode) && mode.Frequency > 1
+            ? mode.Frequency : null; // ENUM_CURRENT_SETTINGS; 0 và 1 = mặc định không công bố.
+    }
+
+    static int[] RefreshModes(string device, int width, int height)
+    {
+        var mode = new DevMode { Size = (ushort)sizeof(DevMode) };
+        var rates = new HashSet<int>();
+        for (int i = 0; EnumDisplaySettingsW(device, i, &mode); i++)
+            if (mode.Width == width && mode.Height == height && mode.Frequency > 1)
+                rates.Add((int)mode.Frequency);
+        return rates.Order().ToArray();
+    }
+
     /// <summary>
     /// Gắn màn hình ảo nếu chưa có, rồi đặt kích thước, chỗ và tỉ lệ đã nhớ. Kích thước là của
     /// panel iPad, hoặc nhỏ hơn khi khớp cỡ với laptop.
     /// </summary>
-    public static Screen Arrange(int width, int height, Settings place)
+    public static Screen Arrange(int width, int height, Settings place, int? targetFps = null)
     {
         if (Ipad() == null) Attach();
         var ipad = WaitFor(Ipad, "màn hình ảo không xuất hiện");
@@ -138,11 +157,25 @@ public static unsafe class Displays
         }
         var others = Placement.Bounds(rest.Select(s => s.Box));
         var (x, y) = Placement.Position(others, width, height, place.Side, place.Offset);
-        if (ipad.Box != new Box(x, y, width, height)
-            // POSITION | PELSWIDTH | PELSHEIGHT | DISPLAYFREQUENCY
-            && !Change(ipad.Name, new() { Fields = 0x580020, X = x, Y = y, Width = (uint)width, Height = (uint)height, Frequency = Video.Fps }))
-            throw new InvalidOperationException(
-                $"màn hình ảo không có cỡ {width}x{height}. Hãy chạy lại install.ps1 khi iPad đang cắm");
+        var rates = RefreshModes(ipad.Name, width, height);
+        // Capture có thể chạy thấp hơn refresh; giữ mode 60 Hz hoặc mode hiện hành nếu phù hợp.
+        int? rate = VideoRate.ChooseRefresh(rates, Math.Max(60, targetFps ?? place.TargetFps), ipad.RefreshHz);
+        bool ChangeVirtual(int? hz) => Change(ipad.Name, new()
+        {
+            Fields = 0x180020u | (hz.HasValue ? 0x400000u : 0u),
+            X = x, Y = y, Width = (uint)width, Height = (uint)height, Frequency = (uint)(hz ?? 0)
+        });
+        if (ipad.Box != new Box(x, y, width, height) || rate is { } chosen && Math.Abs((ipad.RefreshHz ?? 0) - chosen) > .5)
+        {
+            if (!ChangeVirtual(rate))
+            {
+                int? fallback = VideoRate.ChooseRefresh(rates.Where(r => r <= 60), 60, ipad.RefreshHz);
+                if (fallback == rate || !ChangeVirtual(fallback))
+                    throw new InvalidOperationException(
+                        $"màn hình ảo không có mode {width}x{height} khả dụng. Hãy kiểm tra driver.");
+                Log.Write($"Windows không kích hoạt được {rate} Hz; đã thử mode dự phòng {fallback?.ToString() ?? "mặc định"}.");
+            }
+        }
         ipad = WaitFor(() => Ipad() is { } now && now.Box.Width == width && now.Box.Height == height ? now : null,
             $"màn hình ảo không đổi được sang {width}x{height}");
         if (ipad.Scale != scale)

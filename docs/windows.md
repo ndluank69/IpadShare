@@ -6,6 +6,20 @@ gặp trên cả hai hệ. Cách cài và dùng xem trong [README](../README.md#
 Đã thử ngày 25/12/2026 trên một bộ máy: Windows 11, Core i5-12500H (Intel Iris Xe và RTX 2050), iPad
 2360×1640. Độ trễ app iPad báo: khoảng 14 ms khi hình ít đổi, 18 đến 21 ms khi chạy video.
 
+## Kiểm tra bản Windows
+
+Chạy từ thư mục gốc với .NET SDK 9 trên Windows.
+
+```powershell
+dotnet run --project windows/tests -c Release
+dotnet run --project windows/tests-ui -c Release
+dotnet build windows/IpadMonitor.csproj -c Release
+```
+
+Bộ test giao diện chạy trên cửa sổ thử, không kết nối thiết bị hay thay đổi driver.
+Nó giả lập bước chọn cửa sổ đích. Cần thử thêm trên iOS với ứng dụng thực, khi xoay màn hình,
+rút cáp giữa lúc kéo và khi thu hồi quyền trong phiên. Các số đo ở đầu bài thuộc bản trước.
+
 ## 1. Mã nằm ở đâu
 
 Viết bằng C# (.NET 9), thư viện ngoài duy nhất là Vortice để gọi Direct3D và Media Foundation.
@@ -16,7 +30,7 @@ Viết bằng C# (.NET 9), thư viện ngoài duy nhất là Vortice để gọi
 | `Session.cs` | Một lần nối với iPad; `Service` chờ và nối lại | `Session`, `main` |
 | `Video.cs` | Chụp (Desktop Duplication), đổi màu, nén H.264 trên GPU | PipeWire, GStreamer |
 | `Displays.cs` | Gắn, gỡ, xoay, đặt chỗ màn hình ảo | Mutter `DisplayConfig` |
-| `Pointer.cs` | Chuột và hình con trỏ | Mutter `RemoteDesktop`, Xcursor |
+| `InputController.cs`, `InputLogic.cs`, `TouchInjection.cs`, `Pointer.cs`, `WindowCursor.cs`, `WindowScroll.cs` | Cảm ứng, cuộn và con trỏ | Mutter `RemoteDesktop`, Xcursor |
 | `Program.cs`, `MainWindow.cs` | Khay hệ thống, cửa sổ | systemd, GTK |
 | `Driver.cs`, `install.ps1` | Cài driver và chương trình | `install.sh` |
 
@@ -102,7 +116,7 @@ Vì vậy ảnh con trỏ PNG phải dưới 24000 byte.
 - **Gửi con trỏ riêng**, đừng vẽ vào video, để chuột không phải chờ nén hình.
 - **Số khung/giây thay đổi theo nội dung** (phim 24 hình/giây thì ra 24), nên không dùng nó để kết
   luận bị giật. Hãy đếm khung bị mất và nhìn độ trễ.
-- Cấu hình đang chạy tốt với iPad 2360×1640: 60 Hz, VBR 18 Mbps, IDR chỉ khi được yêu cầu.
+- Cấu hình đang chạy tốt với iPad 2360×1640: 60 Hz, VBR 18 Mbps, yêu cầu khung khóa khi cần và đặt GOP khoảng hai giây.
 
 **Kết nối**
 
@@ -115,7 +129,7 @@ Vì vậy ảnh con trỏ PNG phải dưới 24000 byte.
 
 **Cảm ứng và xoay**
 
-- App iPad tự phân biệt bấm, kéo và cuộn hai ngón, nên chỉ cần đổi thành lệnh chuột.
+- App iPad tự phân biệt bấm, kéo và cuộn hai ngón, nhưng lệnh cuộn chỉ có độ dịch chuyển, không có vị trí từng ngón.
 - iPad không báo lúc nhấc tay khi cuộn. Bản Ubuntu coi 60 ms không có tin là đã nhấc.
 - Mất kết nối giữa lúc đang kéo thì phải **nhả nút chuột**.
 - Xoay thì iPad gửi lại `hello` với kích thước đảo chiều; chờ khoảng 150 ms cho nó ổn định.

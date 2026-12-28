@@ -11,12 +11,14 @@ public sealed unsafe class Mouse
     bool down;
     double wheelX, wheelY;
 
-    public void Apply(MouseCall call, Screen screen)
+    public void Apply(MouseCall call, Screen screen) => Apply(call, screen.Box, screen.Scale);
+
+    public void Apply(MouseCall call, Box box, int scale)
     {
         switch (call.Kind)
         {
             case MouseKind.Move:
-                SetCursorPos(screen.Box.X + (int)Math.Round(call.X), screen.Box.Y + (int)Math.Round(call.Y));
+                SetCursorPos(box.X + (int)Math.Round(call.X), box.Y + (int)Math.Round(call.Y));
                 break;
             case MouseKind.Down when !down:
                 down = true;
@@ -27,7 +29,7 @@ public sealed unsafe class Mouse
                 break;
             case MouseKind.Wheel:
                 // Một nấc chuột (120) cuộn khoảng 60 điểm logic, nên nội dung đi gần bằng ngón tay.
-                double units = 120.0 / (60 * screen.Scale / 100.0);
+                double units = 120.0 / (60 * Math.Max(scale, 100) / 100.0);
                 Wheel(0x1000, ref wheelX, call.X * units);
                 Wheel(0x0800, ref wheelY, call.Y * units);
                 break;
