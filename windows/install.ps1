@@ -41,7 +41,7 @@ try {
 } finally { Remove-Item $temp -Recurse -Force }
 
 Write-Host '3/3  Thêm vào Start và tự chạy khi đăng nhập...'
-$link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Programs')) 'IpadMonitor.lnk'))
+$link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Programs')) 'IpadShare.lnk'))
 $link.TargetPath = $exe
 $link.Description = 'Màn hình iPad'
 $link.Save()

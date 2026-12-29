@@ -5,8 +5,8 @@ using System.Text.Json.Serialization;
 
 namespace IpadMonitor;
 
-/// <summary>A wired device from Apple Mobile Device Service. The raw serial/UDID is never retained.</summary>
-public sealed record AppleUsbDevice(int DeviceId, string? Fingerprint, string DisplayName)
+/// <summary>A USB device from Apple Mobile Device Service or ADB. Raw serials are not persisted.</summary>
+public sealed record AppleUsbDevice(int DeviceId, string? Fingerprint, string DisplayName, string? AndroidTransport = null)
 {
     public string MaskedId => Fingerprint != null ? Mask(Fingerprint) : $"USB #{DeviceId} (theo phiên)";
     public string Label => $"{DisplayName} · {MaskedId}";
@@ -160,7 +160,7 @@ public sealed class DeviceTrustStore
         {
             if (signature != deniedSignature) deniedSignature = null;
             if (candidates.Length == 0)
-                throw new WaitException("Cắm iPhone/iPad bằng cáp truyền dữ liệu và mở khóa");
+                throw new WaitException("Cắm iPhone/iPad hoặc Android bằng cáp truyền dữ liệu và mở khóa");
             if (deniedSignature == signature)
                 throw new WaitException("Thiết bị chưa được cấp quyền. Mở trang Thiết bị để thử lại.");
             if (candidates.Length == 1 && candidates[0].Fingerprint is { } fp && trusted.ContainsKey(fp))

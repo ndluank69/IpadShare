@@ -23,6 +23,10 @@ static string? Error(Action action)
 static byte[] B(params object[] parts) => parts.SelectMany(p => p is string s ? Encoding.Latin1.GetBytes(s) : [(byte)(int)p]).ToArray();
 const string S3 = "\0\0\x01", S4 = "\0\0\0\x01";
 
+Check(!AndroidFrameCadence.ShouldRepeat(0, 0, 2000, 1000));
+Check(AndroidFrameCadence.ShouldRepeat(100, 110, 120, 1000));
+Check(!AndroidFrameCadence.ShouldRepeat(100, 2200, 2250, 1000));
+Check(AndroidFrameCadence.ShouldRepeat(100, 2200, 2300, 1000));
 // AUD (0x09) bị bỏ, mã bắt đầu 3 byte thành 4 byte, thứ tự giữ nguyên.
 Check(H264.Normalize(B(S4, 0x09, 0x10, S3, 0x67, "sps", S4, 0x68, "pps", S3, 0x65, "idr"), [])
     .SequenceEqual(B(S4, 0x67, "sps", S4, 0x68, "pps", S4, 0x65, "idr")));
@@ -160,8 +164,10 @@ if (args.Contains("--bench"))
     Measure(true); Measure(false);
     Console.WriteLine($"1000 packets, managed allocation bytes: original={Measure(false)}, pooled={Measure(true)}");
 }
+AndroidUsbTests.Run();
 DeviceTrustTests.Run();
 InputTests.Run();
 SettingsTests.Run();
 VideoMetricsTests.Run();
+PhoneModeTests.Run();
 Console.WriteLine("OK");

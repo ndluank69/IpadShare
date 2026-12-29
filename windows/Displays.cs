@@ -142,24 +142,36 @@ public static unsafe class Displays
     /// Gắn màn hình ảo nếu chưa có, rồi đặt kích thước, chỗ và tỉ lệ đã nhớ. Kích thước là của
     /// panel iPad, hoặc nhỏ hơn khi khớp cỡ với laptop.
     /// </summary>
-    public static Screen Arrange(int width, int height, Settings place, int? targetFps = null)
+    public static Screen Arrange(int width, int height, Settings place, int targetFps, System.Text.Json.Nodes.JsonObject hello)
     {
         if (Ipad() == null) Attach();
         var ipad = WaitFor(Ipad, "màn hình ảo không xuất hiện");
         if (ipad.Primary) return ipad;  // laptop đang tắt màn hình: màn hình chính không dời được
         var rest = All().Where(s => s.Name != ipad.Name).ToList();
+        bool Compatible(int w, int h) => VideoRate.ReceiverFps(hello, w, h) != 0 && VideoRate.H264Ceiling(w,h) > 0;
         int scale = place.Scale;
         if (place.Match && rest.Find(s => s.Primary) is { } laptop)
         {
             var (w, h) = Placement.MatchedSize(width, height, laptop.Scale);
-            if (Supports(ipad.Name, w, h)) (width, height, scale) = (w, h, laptop.Scale);
-            else Log.Write($"Driver chưa có cỡ {w}x{h} nên chưa khớp được với laptop; hãy chạy lại install.ps1.");
+            if (Compatible(w,h) && Supports(ipad.Name, w, h)) (width, height, scale) = (w, h, laptop.Scale);
+            else Log.Write($"Không có mode khớp cỡ {w}x{h}, giữ tỷ lệ đã lưu.");
+        }
+        if (!Compatible(width,height) || !Supports(ipad.Name, width, height))
+        {
+            var mode = new DevMode { Size = (ushort)sizeof(DevMode) };
+            var modes = new List<(int Width,int Height)>();
+            for (int i = 0; EnumDisplaySettingsW(ipad.Name,i,&mode); i++)
+                if (mode.Width > 0 && mode.Height > 0) modes.Add(((int)mode.Width,(int)mode.Height));
+            var nearest = VideoRate.NearestMode(modes.Where(m => Compatible(m.Width,m.Height)), width,height)
+                ?? throw new InvalidOperationException($"Không có độ phân giải màn hình ảo phù hợp với {width}x{height}.");
+            Log.Write($"Màn hình ảo: dùng mode {nearest.Width}x{nearest.Height} thay cho {width}x{height}.");
+            (width,height) = nearest;
         }
         var others = Placement.Bounds(rest.Select(s => s.Box));
         var (x, y) = Placement.Position(others, width, height, place.Side, place.Offset);
         var rates = RefreshModes(ipad.Name, width, height);
         // Capture có thể chạy thấp hơn refresh; giữ mode 60 Hz hoặc mode hiện hành nếu phù hợp.
-        int? rate = VideoRate.ChooseRefresh(rates, Math.Max(60, targetFps ?? place.TargetFps), ipad.RefreshHz);
+        int? rate = VideoRate.ChooseRefresh(rates, Math.Max(60, targetFps), ipad.RefreshHz);
         bool ChangeVirtual(int? hz) => Change(ipad.Name, new()
         {
             Fields = 0x180020u | (hz.HasValue ? 0x400000u : 0u),

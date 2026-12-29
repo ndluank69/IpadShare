@@ -11,6 +11,9 @@ static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        if (args is ["--verify-package"])
+            return System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory()
+                .StartsWith(Path.Combine(AppContext.BaseDirectory, "runtime") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ? 0 : 3;
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);  // tọa độ phải là điểm ảnh thật
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
@@ -18,6 +21,9 @@ static class Program
 
         if (args is ["--install-driver", var folder]) return Driver.Run(() => Driver.Install(folder), args);
         if (args is ["--uninstall-driver"]) return Driver.Run(Driver.Uninstall, args);
+        if (args is ["--add-phone-modes"]) return Driver.Run(Driver.UpdatePhoneModes, args);
+        if (args is ["--setup"]) return WindowsSetup.Install();
+        if (args is ["--configure-installed"]) return WindowsSetup.Install(true);
 
         using var show = new EventWaitHandle(false, EventResetMode.AutoReset, Name + "-show");
         using var quit = new EventWaitHandle(false, EventResetMode.AutoReset, Name + "-quit");

@@ -10,8 +10,12 @@ if (Test-Path $exe) {
     Remove-Item $app -Recurse -Force
 }
 Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' IpadMonitor -ErrorAction SilentlyContinue
-$link = Join-Path ([Environment]::GetFolderPath('Programs')) 'IpadMonitor.lnk'
-if (Test-Path $link) { Remove-Item $link }
+foreach ($name in 'IpadMonitor.lnk','IpadShare.lnk') {
+    $link = Join-Path ([Environment]::GetFolderPath('Programs')) $name
+    if ((Test-Path -LiteralPath $link) -and (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath -eq $exe) {
+        Remove-Item -LiteralPath $link
+    }
+}
 $data = Join-Path $env:LOCALAPPDATA 'IpadMonitor'
 if (Test-Path $data) { Remove-Item $data -Recurse -Force }
 Write-Host 'Đã gỡ.' -ForegroundColor Green

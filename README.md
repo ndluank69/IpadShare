@@ -30,6 +30,16 @@ Mới thử trên laptop Intel Iris Xe với iPad 2360×1640. Máy khác có th�
 
 ### Cài trên Windows 11
 
+**Cài từ GitHub Releases** nếu bản phát hành có `IpadShare-Setup.exe`. Tải file này và `IpadShare-Setup.exe.sha256` cùng phiên bản. Dùng `Get-FileHash .\IpadShare-Setup.exe -Algorithm SHA256` để đối chiếu trước khi chạy. Thoát bản cũ ở khay hệ thống rồi mở bộ cài. Bộ cài có sẵn .NET Desktop x64, không cần Git hay .NET SDK. Với iPhone/iPad, vẫn cần Apple Devices, cáp truyền dữ liệu và OpenDisplay.
+
+Máy chưa có driver cần Internet để tải Virtual Display Driver 25.7.23 từ GitHub. Trình cài kiểm tra SHA-256 trước khi yêu cầu quyền quản trị. Nếu cập nhật mode cho driver hiện có, khởi động lại Windows để driver đọc cấu hình. Nhấn **Win**, gõ **IpadShare**. Mỗi lần cài tạo thư mục riêng trong `%LOCALAPPDATA%\Programs\IpadShare` và trỏ lối tắt đến bản vừa cài. Nếu đã bật tự chạy khi đăng nhập, mục này sẽ trỏ đến bản mới.
+
+Windows ưu tiên độ phân giải gốc, sau đó tìm độ phân giải cùng chiều vừa màn hình và tương thích H.264. Với 14 Pro Max, cấu hình bổ sung 1290 × 2796 và 2796 × 1290. Khi thiếu mode, độ nét có thể giảm. Không đảm bảo mọi điện thoại đều có mode phù hợp.
+
+Android qua USB đang thử nghiệm. Cần Android SDK Platform-Tools có sẵn trong SDK hoặc PATH và thiết bị đã cấp quyền ADB. Bộ cài không phân phối kèm ADB.
+
+**Cài từ mã nguồn** theo các bước dưới đây. Để tự đóng gói bản phát hành, xem [hướng dẫn build](windows/setup/README.md).
+
 **Bước 1.** Cài app **Apple Devices** từ Microsoft Store, để máy nói chuyện được với iPad qua cáp.
 
 **Bước 2.** Mở **Terminal** (PowerShell), cài Git và .NET SDK 9:
@@ -186,7 +196,9 @@ Xem nhật ký: `journalctl --user -u ipad-monitor -n 30`
 
 ### Gỡ trên Windows
 
-Trong thư mục đã tải về, chạy lệnh sau và bấm **Yes** khi được hỏi. Lệnh này gỡ cả driver màn hình ảo:
+Bản Setup.exe dùng thư mục riêng. Để quay lại bản cũ, thoát IpadShare, tắt tự chạy của bản mới trước khi thoát nếu đã bật, rồi mở bản cũ. Giữ driver khi có ứng dụng khác cùng sử dụng.
+
+Chỉ dùng lệnh dưới đây cho bản cài qua install.ps1. Lệnh có thể gỡ cả driver và dữ liệu cấu hình dùng chung.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File windows\uninstall.ps1
