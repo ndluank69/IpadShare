@@ -7,6 +7,17 @@ public static class VideoRate
 {
     public static readonly int[] Choices = [15, 30, 60];
 
+    // Trong nhóm lệch tỷ lệ dưới 1%, ưu tiên nhiều điểm ảnh hơn.
+    internal static (int Width,int Height)? NearestMode(IEnumerable<(int Width,int Height)> modes, int width,int height)
+    {
+        if (width <= 0 || height <= 0) return null;
+        var fitting = modes.Distinct().Where(m => m.Width > 0 && m.Height > 0 &&
+            (m.Width | m.Height) % 2 == 0 && H264Ceiling(m.Width, m.Height) > 0 &&
+            m.Width <= width && m.Height <= height && (m.Width >= m.Height) == (width >= height));
+        return fitting.OrderBy(m => Math.Max(Math.Log(1.01), Math.Abs(Math.Log((double)m.Width/m.Height / ((double)width/height)))))
+            .ThenByDescending(m => (long)m.Width*m.Height).Select(m => ((int Width,int Height)?)m).FirstOrDefault();
+    }
+
     // H.264 High@L5.2: tối đa 36864 macroblocks/hình và 2073600 macroblocks/giây.
     public static int H264Ceiling(int width, int height)
     {
@@ -132,5 +143,16 @@ internal sealed class AdaptiveRate
             clear = 0;
         }
         return Current;
+    }
+}
+
+/// <summary>Feed Android hardware decoders even when the desktop has not changed.
+/// Full cadence during startup; a low-rate refresh thereafter avoids starving buffered output.</summary>
+internal static class AndroidFrameCadence
+{
+    public static bool ShouldRepeat(long first, long last, long now, long frequency)
+    {
+        if (first == 0 || last == 0) return false;
+        return now - first < 2 * frequency || now - last >= frequency / 10;
     }
 }

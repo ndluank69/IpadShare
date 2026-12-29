@@ -9,6 +9,22 @@ internal static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        if (args is ["--test-setup", var source])
+        {
+            var temp = Directory.CreateTempSubdirectory("IpadShare-Test-");
+            try
+            {
+                var programs = Path.Combine(temp.FullName,"Start Menu","Programs");
+                var exe = WindowsSetup.Stage(source,temp.FullName,programs);
+                if (!File.Exists(exe) || !File.Exists(Path.ChangeExtension(exe,"dll")) ||
+                    !File.Exists(Path.Combine(programs,"IpadShare.lnk")) ||
+                    !File.ReadAllBytes(exe).SequenceEqual(File.ReadAllBytes(Path.Combine(source,"IpadMonitor.exe"))))
+                    throw new IOException("Installer verification failed");
+                Console.WriteLine("PASS: isolated user install and verified Start Menu shortcut");
+            }
+            finally { temp.Delete(true); }
+            return 0;
+        }
         // Diagnostic only: never Start() a Service, attach/detach displays or connect USB.
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();

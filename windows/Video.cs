@@ -16,6 +16,7 @@ public sealed class Video : IDisposable
 
     readonly string display;
     readonly int width, height, targetFps, bitrateMbps;
+    readonly bool androidReceiver;
     readonly double? refreshHz;
     readonly int? receiverFps;
     readonly PerformanceMonitor metrics;
@@ -33,12 +34,13 @@ public sealed class Video : IDisposable
     /// <param name="fail">Báo lỗi không tự khắc phục được.</param>
     public Video(string display, int width, int height, int targetFps, int bitrateMbps,
                  double? refreshHz, int? receiverFps, PerformanceMonitor metrics,
-                 Action<int, string?> configured, Action<double, byte[]> send, Action<string> fail, Action<string>? recover = null)
+                 Action<int, string?> configured, Action<double, byte[]> send, Action<string> fail, Action<string>? recover = null, bool androidReceiver = false)
     {
         (this.display, this.width, this.height, this.send, this.fail) = (display, width, height, send, fail);
         (this.targetFps, this.bitrateMbps, this.refreshHz, this.receiverFps) = (targetFps, bitrateMbps, refreshHz, receiverFps);
         (this.metrics, this.configured) = (metrics, configured);
         this.recover = recover;
+        this.androidReceiver = androidReceiver;
         metrics.Start(targetFps, bitrateMbps, width, height, refreshHz);
         thread = new Thread(Run) { IsBackground = true, Name = "video", Priority = ThreadPriority.AboveNormal };
         thread.Start();
@@ -115,8 +117,10 @@ public sealed class Video : IDisposable
         using (var threads = device.QueryInterface<ID3D11Multithread>())
             threads.SetMultithreadProtected(true);  // Media Foundation dùng chung thiết bị từ luồng khác
         using var duplication = output.DuplicateOutput(device);
+        int startupTrace = 0;
         using var encoder = new Encoder(device, adapter.Description1.Luid, width, height, fps, bitrateMbps, metrics, (stamp, frame) =>
         {
+            if (androidReceiver && startupTrace++ < 24) Log.Write($"Android H264 #{startupTrace}: {H264.Describe(frame)} ({frame.Length} bytes)");
             send(stamp, frame);
             Interlocked.Increment(ref sent);
             healthy();
@@ -131,7 +135,7 @@ public sealed class Video : IDisposable
             var adaptive = Settings.Current.Adaptive ? new AdaptiveRate(bitrateMbps) : null;
             long sampleAt = Environment.TickCount64 + 1000;
             AdaptiveStatus = $"Mục tiêu bộ nén {bitrateMbps} Mbps";
-            long firstSubmit = 0, nextSlot = 0;
+            long firstSubmit = 0, nextSlot = 0, lastSubmit = 0;
             bool hadCapture = false;
             ForceKeyframe();
             pointerDrawn = false;
@@ -215,10 +219,12 @@ public sealed class Video : IDisposable
 
                 if (latest == null) continue;
                 bool force = Interlocked.Exchange(ref keyframe, 0) != 0;
-                if (!dirty && !force) continue; // ping đảm nhiệm liveness; không nhân bản hình tĩnh.
+                bool androidRefresh = androidReceiver && AndroidFrameCadence.ShouldRepeat(firstSubmit, lastSubmit, Stopwatch.GetTimestamp(), Stopwatch.Frequency);
+                if (!dirty && !force && !androidRefresh) continue; // ping đảm nhiệm liveness; không nhân bản hình tĩnh.
                 if (!dirty) stamp = NowMs(); // yêu cầu keyframe trên hình hiện có.
                 encoder.Submit(converter!.Convert(), stamp, force, !dirty);
                 long now = Stopwatch.GetTimestamp();
+                lastSubmit = now;
                 if (firstSubmit == 0) firstSubmit = now;
                 // Deadline tuyệt đối theo QPC; sau nghẽn bỏ các slot đã quá hạn chứ không gửi bù.
                 long elapsed = now - firstSubmit;

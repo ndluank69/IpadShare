@@ -48,6 +48,17 @@ static class VideoMetricsTests
         Assert(rate.Current==6,"floor");
         for(int i=0;i<100;i++) rate.Sample(1,50,60);
         Assert(rate.Current==18,"recovery");
+        Assert(VideoRate.NearestMode([(1080,2400),(820,1180),(2360,1640)],1080,2400)==(1080,2400),"android native");
+        Assert(VideoRate.NearestMode([(820,1180),(1024,1366),(1180,820)],1080,2400)==(820,1180),"android portrait fallback");
+        Assert(VideoRate.NearestMode([(2360,1640)],1080,2400)==null,"avoid oversized");
+        (int Width,int Height)[] phones = [(736,1596),(1178,2556),(2556,1178),(1596,736),(1290,2795)];
+        Assert(VideoRate.NearestMode(phones,1290,2796)==(1178,2556),"14 Pro Max portrait");
+        Assert(VideoRate.NearestMode(phones,2796,1290)==(2556,1178),"14 Pro Max landscape");
+        Assert(VideoRate.NearestMode(phones.Append((1290,2796)),1290,2796)==(1290,2796),"Pro Max native");
+        Assert(VideoRate.NearestMode(phones,1178,2556)==(1178,2556),"14 Pro unchanged");
+        Assert(AndroidUsb.TransportId("List of devices attached\nabc device product:x transport_id:7\nxyz unauthorized transport_id:8","abc")=="7","adb transport");
+        Assert(AndroidUsb.TransportId("abc unauthorized transport_id:7","abc")==null,"adb unauthorized");
+        Assert(AndroidUsb.Fingerprint("abc")!=AndroidUsb.Fingerprint("ABC"),"serial fingerprint exact");
         long tick = 0;
         var metrics = new PerformanceMonitor(() => tick, 1000, () => (tick / 4.0, 123.0));
         metrics.Start(120, 45, 1920, 1080, 60);

@@ -7,6 +7,6 @@
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../Protocol.cs;../Placement.cs;../Status.cs;../DeviceTrust.cs;../InputLogic.cs;../TouchInjection.cs;../VideoRate.cs;../PerformanceMonitor.cs;../Settings.cs" />
+    <Compile Include="../PhoneModes.cs;../AndroidUsb.cs;../Protocol.cs;../Placement.cs;../Status.cs;../DeviceTrust.cs;../InputLogic.cs;../TouchInjection.cs;../VideoRate.cs;../PerformanceMonitor.cs;../Settings.cs" />
   </ItemGroup>
 </Project>

@@ -226,6 +226,21 @@ public static class H264
         return units;
     }
 
+    // Only metadata, never encoded picture bytes. Used to diagnose receiver startup.
+    internal static string Describe(ReadOnlySpan<byte> data)
+    {
+        var items = new List<string>();
+        foreach (var range in Units(data))
+        {
+            var unit = data[range];
+            if (unit.IsEmpty) continue;
+            int kind = unit[0] & 31;
+            items.Add(kind is 7 or 8
+                ? $"{kind}:{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(unit).AsSpan(0, 4))}"
+                : kind.ToString());
+        }
+        return string.Join(",", items);
+    }
     // NAL không bao giờ kết thúc bằng byte 0; số 0 ở cuối thuộc về mã bắt đầu kế tiếp.
     static int TrimZeros(ReadOnlySpan<byte> data, int begin, int end)
     {

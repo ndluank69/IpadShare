@@ -60,8 +60,12 @@ static unsafe class Driver
             return;  // chương trình khác đã cài driver này: dùng chung, không đụng vào thiết lập của họ
         Directory.CreateDirectory(Folder);
         foreach (var file in Files) File.Copy(Path.Combine(source, file), Path.Combine(Folder, file), true);
-        if (File.Exists(Config) && device == null) File.Copy(Config, Config + ".bak", true);
-        File.WriteAllText(Config, ConfigXml(), new UTF8Encoding(false));
+        if (device != null && File.Exists(Config)) UpdatePhoneModes();
+        else
+        {
+            if (File.Exists(Config)) File.Copy(Config, Config + ".bak", true);
+            File.WriteAllText(Config, ConfigXml(), new UTF8Encoding(false));
+        }
         if (device == null) File.WriteAllText(Marker, Create(Path.Combine(Folder, Files[0])));
         else Pnputil("/restart-device", device);  // để driver đọc lại danh sách chế độ
         for (int i = 0; i < 100 && !Displays.Installed(); i++) Thread.Sleep(100);
@@ -81,9 +85,31 @@ static unsafe class Driver
         if (!Directory.EnumerateFileSystemEntries(Folder).Any()) Directory.Delete(Folder);
     }
 
+    public static void UpdatePhoneModes()
+    {
+        var id = File.ReadAllText(Marker).Trim();
+        if (!System.Text.RegularExpressions.Regex.IsMatch(id, @"^ROOT\\DISPLAY\\[0-9]{4}$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+            || CM_Locate_DevNodeW(out _, id, 0) != 0 ||
+            Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\" + id) is not { } key)
+            throw new InvalidOperationException("Không xác minh được driver của IpadShare.");
+        using (key)
+            if (key.GetValue("HardwareID") is not string[] ids || !ids.Contains(HardwareId, StringComparer.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Sai thiết bị màn hình ảo. Không sửa driver.");
+        var xml = XElement.Load(Config);
+        if (!PhoneModes.AddMissing(xml)) return;
+        string temp = Config + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write))
+                xml.Save(stream);
+            File.Replace(temp, Config, Config + $".{DateTime.Now:yyyyMMdd-HHmmss-fff}.bak");
+        }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
+    }
+
     static string ConfigXml()
     {
-        var sizes = Panels.ToList();
+        var sizes = Panels.Concat(PhoneModes.Panels).ToList();
         var matched = new List<(int Width, int Height)>();
         void Matched((int Width, int Height) panel, params int[] scales) =>
             matched.AddRange(scales.Select(s => Placement.MatchedSize(panel.Width, panel.Height, s)));

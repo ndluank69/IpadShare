@@ -13,6 +13,7 @@ public sealed class Session : IDisposable
     const int RotateSettleMs = 150;
     static readonly JsonSerializerOptions Relaxed = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     readonly Socket socket;
+    readonly IDisposable? usbTunnel;
     readonly bool mirror;
     readonly Action<Status> report;
     readonly DeviceAuthorization authorization;
@@ -51,7 +52,7 @@ public sealed class Session : IDisposable
         if (!mirror && !Displays.Installed())
             throw new WaitException("chưa có màn hình ảo, hãy kiểm tra driver hiện tại");
         using var handshakeCancel = CancellationTokenSource.CreateLinkedTokenSource(cancel, authorization.Revoked);
-        socket = Usbmux.ConnectApp(authorization.Device, handshakeCancel.Token);
+        (socket, usbTunnel) = UsbDevices.Connect(authorization.Device, handshakeCancel.Token);
         try
         {
             // Hủy bắt tay ngay cả khi thiết bị không gửi hello.
@@ -69,7 +70,7 @@ public sealed class Session : IDisposable
             authorization.MarkConnected();
             input = new InputController(warning => { lock (stateGate) inputWarning = warning; ReportConnected(); });
         }
-        catch { socket.Dispose(); wake.Dispose(); throw; }
+        catch { socket.Dispose(); usbTunnel?.Dispose(); wake.Dispose(); throw; }
     }
 
     public string Run()
@@ -147,6 +148,7 @@ public sealed class Session : IDisposable
         video?.Dispose();
         input.Dispose();
         metrics.End();
+        usbTunnel?.Dispose();
         if (attached) Displays.Detach();
     }
     public void Dispose() { Close(); wake.Dispose(); }
@@ -314,7 +316,7 @@ public sealed class Session : IDisposable
         else
         {
             attached = true;
-            target = Displays.Arrange(active.Width, active.Height, settings, requestedFps);
+            target = Displays.Arrange(active.Width, active.Height, settings, requestedFps, currentHello);
             (width, height) = (target.Box.Width, target.Box.Height);
         }
         if (stopReason != null) return;
@@ -340,7 +342,7 @@ public sealed class Session : IDisposable
                 report(new(true, Message: reason, Phase: ConnectionPhase.Recovering,
                     Device: authorization.Device.DisplayName, Trusted: authorization.IsPersistent,
                     DeviceMaskedId: authorization.Device.MaskedId));
-            });
+            }, androidReceiver: authorization.Device.AndroidTransport != null);
     }
 
     void Rotate()
@@ -442,7 +444,7 @@ public sealed class Service(bool mirror)
             bool failed = false;
             try
             {
-                var devices = Usbmux.ListDevices(token);
+                var devices = UsbDevices.List(token);
                 using var authorization = Trust.Authorize(devices, (choices, ct) =>
                 {
                     Report(new(true, Message: "Chọn và cấp quyền thiết bị trước khi chia sẻ màn hình.", Phase: ConnectionPhase.Approval));
